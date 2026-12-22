@@ -1,0 +1,13 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+
+    image: devops-deployment-platform:v5
+    container_name: deployment-platform
+
+    ports:
+      - "5000:5000"
+
+    restart: unless-stopped

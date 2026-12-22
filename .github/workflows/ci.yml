@@ -1,4 +1,5 @@
-name: Python CI Pipeline
+
+name: DevOps CI Pipeline
 
 on:
   push:
@@ -13,8 +14,8 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    name: Run Python Tests
+  test-and-build:
+    name: Test and Build Docker Image
     runs-on: ubuntu-latest
 
     steps:
@@ -26,11 +27,28 @@ jobs:
         with:
           python-version: "3.14"
           cache: "pip"
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt
+          python -m pip install -r requirements-dev.txt
 
       - name: Run automated tests
         run: python -m pytest -v
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          load: true
+          tags: devops-deployment-platform:ci
+
+      - name: Verify Docker image
+        run: docker image inspect devops-deployment-platform:ci
