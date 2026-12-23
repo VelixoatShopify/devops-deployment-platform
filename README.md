@@ -1,7 +1,14 @@
 
 # Automated Application Deployment Platform
 
-A containerized Python application with an automated CI pipeline, Docker-based deployment, health checks, and Bash deployment automation.
+A containerized Python application with automated testing, Docker image builds, GitHub Container Registry (GHCR) publishing, health-verified deployment, and Bash-based rollback automation.
+
+## Prerequisites
+
+- Linux environment or WSL2 with Docker and Docker Compose installed.
+- Git installed.
+- Access to the GitHub repository.
+- The GHCR package must be public for unauthenticated image pulls. If it is private, authenticate with `docker login ghcr.io` before deployment.
 
 ## Project Overview
 
@@ -13,18 +20,25 @@ The objective is to automate repeatable application delivery while incorporating
 
 ```mermaid
 flowchart TD
-    A[Developer] --> B[Git Push]
-    B --> C[GitHub Repository]
-    C --> D[GitHub Actions]
-    D --> E[Install Dependencies]
-    E --> F[Run Pytest]
-    F --> G[Build Docker Image]
-    G --> H[Verify Docker Image]
-    
-    I[Local Deployment] --> J[Bash Deployment Script]
-    J --> K[Docker Compose]
-    K --> L[Docker Container]
-    L --> M[Application Health Check]
+    A[Developer] --> B[Push to GitHub]
+    B --> C[GitHub Actions]
+    C --> D[Install Dependencies]
+    D --> E[Run Pytest]
+    E --> F[Build Docker Image]
+    F --> G[Verify Docker Image]
+    G --> H{Push to main?}
+    H -->|Yes| I[Publish Image to GHCR]
+    H -->|No| J[CI Complete]
+    I --> K[Tag Image with Commit SHA]
+    K --> L[Select Image Tag in .env]
+    L --> M[Run Bash Deployment Script]
+    M --> N[Pull Image from GHCR]
+    N --> O[Docker Compose]
+    O --> P[Run Container]
+    P --> Q[Health Check]
+    Q -->|Success| R[Deployment Complete]
+    Q -->|Failure| S[Attempt Rollback]
+    S --> T[Verify Previous Version]
 ```
 
 **Note:** CI validation runs on GitHub-hosted runners. Local deployment is performed separately using Docker Compose on the development machine.
@@ -39,6 +53,7 @@ flowchart TD
 | Git | Version control |
 | GitHub | Source code hosting |
 | GitHub Actions | Continuous Integration |
+| GitHub Container Registry | Docker image storage and distribution |
 | Docker | Application containerization |
 | Docker Compose | Container lifecycle management |
 | Bash | Deployment automation |
@@ -114,10 +129,24 @@ python -m pip install -r requirements-dev.txt
 python -m pytest -v
 ```
 
-### 5. Deploy using Docker Compose
+### 5. Configure the image version
+
+Create a `.env` file in the project root and set `IMAGE_TAG` to a published commit SHA tag from the GitHub Container Registry package.
 
 ```bash
-sudo docker compose up -d --build
+nano .env
+```
+
+Add the following line, replacing the placeholder with the actual published image tag:
+
+```text
+IMAGE_TAG=<published-commit-sha>
+```
+
+Deploy the selected image:
+
+```bash
+bash scripts/deploy.sh
 ```
 
 ### 6. Verify deployment
@@ -130,13 +159,7 @@ curl http://localhost:5000/
 curl http://localhost:5000/health
 ```
 
-### 7. Run the deployment automation script
-
-```bash
-bash scripts/deploy.sh
-```
-
-The script builds the image, starts the application, waits for the Docker health check, and reports deployment status. If deployment fails, it displays recent logs and container status.
+The script pulls the selected image from GHCR, starts the application using Docker Compose, waits for the container health check, and verifies the HTTP health endpoint. If deployment fails, it collects diagnostic logs and attempts to restore the previously deployed image. The rollback is also health-checked.
 
 ## Continuous Integration Pipeline
 
@@ -145,17 +168,28 @@ The GitHub Actions workflow is triggered by:
 - Pushes to the `main` branch.
 - Pull requests targeting the `main` branch.
 
-The pipeline performs the following operations:
+The workflow contains two jobs:
+
+**Job 1: Test and Build Docker Image**
 
 1. Checks out the repository.
 2. Sets up Python 3.14.
 3. Installs development dependencies.
 4. Executes automated tests.
-5. Sets up Docker Buildx.
-6. Builds the Docker image.
-7. Verifies that the image exists in the runner's local Docker image store.
+5. Builds the Docker image using Docker Buildx.
+6. Verifies the built image.
 
-The pipeline validates the application and Docker image. It does not automatically deploy to a remote server.
+**Job 2: Publish Docker Image to GHCR**
+
+This job runs only after the first job succeeds and only for pushes to `main`.
+
+1. Checks out the repository.
+2. Authenticates to GitHub Container Registry using the GitHub Actions `GITHUB_TOKEN`.
+3. Builds and publishes the Docker image to GHCR.
+4. Tags the image with the full Git commit SHA.
+5. Pulls the published image and verifies it.
+
+The workflow automates testing, image building, and registry publishing. Deployment to the local WSL environment is initiated manually using the deployment script; no remote server deployment is configured.
 
 ## Container Security and Reliability
 
@@ -180,15 +214,12 @@ The test suite currently covers:
 
 ## Current Limitations
 
-- Deployment is local, not to a public cloud or remote server.
-- GitHub Actions builds and verifies the Docker image but does not publish it to a container registry.
+- Deployment to a remote server is not configured; the deployment script currently targets the local Docker environment.
 - Deployment is initiated separately on the local machine.
 
 ## Future Improvements
 
-- Container image publishing to a registry.
 - Automated deployment to a controlled environment.
-- Deployment rollback.
 - Infrastructure automation.
 - Monitoring and centralized logging.
 - Security and vulnerability scanning.
