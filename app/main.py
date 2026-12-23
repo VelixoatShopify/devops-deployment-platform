@@ -13,8 +13,9 @@ def home():
     )
 
     return jsonify({
-        "message": "Application is running",
-        **app_info
+    "message": "Application is running",
+    "release": "2.0.0",
+    **app_info
     })
 
 

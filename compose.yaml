@@ -1,10 +1,8 @@
+
 services:
   app:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    image: ghcr.io/velixoatshopify/devops-deployment-platform:${IMAGE_TAG}
 
-    image: devops-deployment-platform:v5
     container_name: deployment-platform
 
     ports:
